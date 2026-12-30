@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>S&amp;P 500 200-week SMA watch</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f6f8;--ink:#132a3a;--mute:#5a6f7e;--rule:#cfdae1;--sma:#c77700;--below:#b3263e}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1d28;--ink:#e6eef3;--mute:#93a9b8;--rule:#2a3f4f;--sma:#f0a52e;--below:#ff7085}}
+body{margin:0 auto;max-width:52rem;padding:1.25rem;background:var(--bg);color:var(--ink);font:1rem/1.5 "IBM Plex Sans",sans-serif}
+h1{font:600 2rem/1.15 "IBM Plex Sans Condensed",sans-serif;margin:0 0 .25rem}
+p{color:var(--mute);margin:.25rem 0}
+input,button{font:inherit;color:var(--ink);background:none;border:1px solid var(--rule);padding:.4rem .7rem}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+details{border-top:1px solid var(--rule)}
+summary{display:grid;grid-template-columns:5rem 1fr auto;gap:.75rem;padding:.7rem 0;cursor:pointer}
+summary b{font-size:1.1rem}
+summary span{color:var(--mute);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+summary em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
+.below{color:var(--below)}
+svg{width:100%;height:auto;display:block}
+svg text{fill:var(--mute);font-size:12px}
+</style>
+</head>
+<body>
+<h1>S&amp;P 500 at the 200-week SMA</h1>
+<p id="status">Loading…</p>
+<nav>
+  <button data-max="10" aria-pressed="true">All within 10%</button>
+  <button data-max="0" aria-pressed="false">Below</button>
+  <button data-max="2" aria-pressed="false">Within 2%</button>
+  <button data-max="5" aria-pressed="false">Within 5%</button>
+  <input id="q" type="search" placeholder="Search symbol" aria-label="Search symbol">
+</nav>
+<main id="list"></main>
+<h2>Index changes</h2>
+<div id="changes"></div>
+<p>Data from Yahoo Finance, may be delayed or wrong. Not financial advice.</p>
+<script>
+let stocks=[],max=10;
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+
+function chart(s){
+  const W=640,H=260,all=s.closes.concat(s.smas),lo=Math.min(...all),hi=Math.max(...all),n=s.closes.length;
+  const path=a=>a.map((v,i)=>(i?"L":"M")+(i/Math.max(n-1,1)*(W-60)).toFixed(1)+" "+(230-(v-lo)/(hi-lo||1)*215).toFixed(1)).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly close and 200-week SMA">
+  <path d="${path(s.closes)}" fill="none" stroke="var(--ink)" stroke-width="1.8"/>
+  <path d="${path(s.smas)}" fill="none" stroke="var(--sma)" stroke-width="2.5"/>
+  <text x="${W-55}" y="19">$${hi.toFixed(0)}</text><text x="${W-55}" y="234">$${lo.toFixed(0)}</text>
+  <text x="0" y="254">${s.dates[0]}</text><text x="${W-130}" y="254">${s.dates[n-1]}</text></svg>`;
+}
+
+function draw(){
+  const q=$("q").value.trim().toUpperCase();
+  const rows=stocks.filter(s=>(max===0?s.dist<0:s.dist<=max)&&s.symbol.includes(q));
+  $("list").replaceChildren(...rows.map(s=>{
+    const d=el("details",""),sum=el("summary","");
+    sum.append(el("b",s.symbol),el("span",s.name),
+      el("em",(s.dist>0?"+":"")+s.dist.toFixed(1)+"%",s.dist<0?"below":""));
+    d.append(sum);
+    d.addEventListener("toggle",()=>{
+      if(!d.open||d.children.length>1)return;
+      const box=el("div","");
+      box.innerHTML=chart(s);
+      box.append(el("p",`Price $${s.price}, 200-week SMA (orange) $${s.sma}${s.touched?", touched this week":""}`));
+      d.append(box);
+    });
+    return d;
+  }));
+  if(!rows.length)$("list").append(el("p","No stocks match. Try another filter or clear the search."));
+}
+
+document.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  max=+b.dataset.max;
+  document.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  draw();
+});
+$("q").oninput=draw;
+
+fetch("data.json?t="+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  stocks=j.stocks;
+  $("status").textContent="Updated "+new Date(j.updated).toLocaleString();
+  j.changes.forEach(c=>$("changes").append(el("p",`${c.date}: ${c.type} ${c.symbol}`)));
+  if(!j.changes.length)$("changes").append(el("p","No changes recorded yet."));
+  draw();
+}).catch(()=>$("status").textContent="No data yet. Run the workflow in GitHub Actions, then reload.");
+</script>
+</body>
+</html>
