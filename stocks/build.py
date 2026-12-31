@@ -27,7 +27,7 @@ if before:
                + [{"date": today, "type": "Removed", "symbol": s} for s in sorted(before - now)]
                + changes)[:30]
 
-data = yf.download(sorted(names), period="10y", interval="1d",
+data = yf.download(sorted(names), period="20y", interval="1d",
                    auto_adjust=False, progress=False)
 close = data["Close"].resample("W-FRI").last()
 low = data["Low"].resample("W-FRI").min()
@@ -46,8 +46,14 @@ for s, name in names.items():
     if dist > 10:
         continue
     tail = sma.dropna().tail(156).index
+    # $1,000 bought at the weekly close of each new touch (none in the 4 weeks before)
+    hit = low[s].reindex(c.index) <= sma.shift(1)
+    first = hit & (hit.astype(int).shift(1).rolling(4, min_periods=1).sum().fillna(0) == 0)
+    buys = c[first]
     stocks.append({
         "symbol": s, "name": name,
+        "buys": int(len(buys)), "value": round(float((1000 / buys).sum() * price)),
+        "since": sma.dropna().index[0].strftime("%Y"),
         "price": round(float(price), 2), "sma": round(float(line), 2),
         "dist": round(float(dist), 2),
         "touched": bool(low[s].dropna().iloc[-1] <= line),
@@ -60,7 +66,36 @@ if got < 0.9 * len(names):
     raise SystemExit(f"Only got {got} stocks; keeping the old data")
 
 stocks.sort(key=lambda x: x["dist"])  # furthest below first, then nearest above
+def upcoming_changes():
+    """Announced changes that have not taken effect yet (from Wikipedia)."""
+    url = "https://en.wikipedia.org/wiki/Historical_components_of_the_S%26P_500"
+    page = requests.get(url, headers={"User-Agent": "sma-watch/1.0"}, timeout=30)
+    page.raise_for_status()
+    ny_today = pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
+    rows = []
+    for t in pd.read_html(StringIO(page.text)):
+        cols = [" ".join(map(str, c)) if isinstance(c, tuple) else str(c) for c in t.columns]
+        if not (cols and "Date" in cols[0] and any("Added" in c for c in cols)):
+            continue
+        t.columns = cols
+        pick = lambda word: next(c for c in cols if word in c and ("Ticker" in c or "Symbol" in c))
+        for _, r in t.iterrows():
+            date = pd.to_datetime(str(r[cols[0]]).split("[")[0], errors="coerce")
+            if pd.notna(date) and date > ny_today:
+                rows.append({"date": date.strftime("%Y-%m-%d"),
+                             "added": str(r[pick("Added")]).replace("nan", "-"),
+                             "removed": str(r[pick("Removed")]).replace("nan", "-")})
+    return rows
+
+
+try:
+    upcoming = upcoming_changes()
+except Exception as e:  # the stock list must still update
+    print("Upcoming changes failed:", e)
+    upcoming = None
+
 OUT.write_text(json.dumps({
+    "upcoming": upcoming,
     "updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
     "symbols": sorted(names), "changes": changes, "stocks": stocks,
 }, separators=(",", ":")))
