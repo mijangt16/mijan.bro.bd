@@ -31,6 +31,7 @@ svg text{fill:var(--mute);font-size:12px}
 <nav>
   <button class="tab" data-tab="stocksTab" aria-pressed="true">Stocks</button>
   <button class="tab" data-tab="changesTab" aria-pressed="false">Index changes</button>
+  <button class="tab" data-tab="testTab" aria-pressed="false">$1,000 test</button>
 </nav>
 <section id="stocksTab">
 <nav>
@@ -42,6 +43,12 @@ svg text{fill:var(--mute);font-size:12px}
 </nav>
 <main id="list"></main>
 </section>
+<section id="testTab" hidden>
+<p><b style="color:#2a6fd0">Value</b> and <b style="color:var(--sma)">money invested</b></p>
+<p id="tip" aria-live="polite">Tap or move over the chart.</p>
+<div id="bt"><p>No backtest yet.</p></div>
+<p id="note"></p>
+</section>
 <section id="changesTab" hidden>
 <h2>Announced, not yet effective</h2>
 <div id="upcoming"></div>
@@ -51,7 +58,7 @@ svg text{fill:var(--mute);font-size:12px}
 </section>
 <p>Data from Yahoo Finance, may be delayed or wrong. Not financial advice.</p>
 <script>
-let stocks=[],max=10;
+let stocks=[],max=10,B=null;
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
 
@@ -79,9 +86,10 @@ function draw(){
       box.innerHTML=chart(s);
       box.append(el("p",`Price $${s.price}, 200-week SMA (orange) $${s.sma}${s.touched?", touched this week":""}`));
       box.append(el("p","Black or white line: weekly close. Orange line: 200-week SMA."));
-      box.append(el("p",s.buys
-        ?`$1,000 at each touch since ${s.since}: ${s.buys} buys, $${(s.buys*1000).toLocaleString()} invested, worth $${s.value.toLocaleString()} now (${((s.value/(s.buys*1000)-1)*100).toFixed(0)}%), without dividends.`
-        :`No touches found since ${s.since}.`));
+      const r=B&&B.per[s.symbol];
+      box.append(el("p",r
+        ?`$1,000 per touch while in the S&P 500: ${r.buys} buys, $${(r.buys*1000).toLocaleString()} invested, worth $${r.value.toLocaleString()} now.`
+        :"No counted touches while in the S&P 500."));
       const a=el("a","Open in TradingView");
       a.href="https://www.tradingview.com/chart/?interval=1W&symbol="+encodeURIComponent(s.symbol.replace("-","."));
       a.target="_blank";a.rel="noopener";
@@ -106,6 +114,27 @@ document.querySelectorAll("button[data-max]").forEach(b=>b.onclick=()=>{
 });
 $("q").oninput=draw;
 
+fetch("backtest.json?t="+Date.now()).then(r=>r.ok?r.json():null).then(j=>{
+  if(!j)return;
+  B=j;draw();
+  const n=j.dates.length,top=Math.max(...j.value,...j.invested)||1;
+  const x=i=>i/Math.max(n-1,1)*640,y=v=>300-v/top*280;
+  const path=a=>a.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1)).join("");
+  const money=v=>"$"+v.toLocaleString();
+  $("bt").innerHTML=`<svg viewBox="0 0 640 325" role="img" aria-label="Value and money invested over time">
+  <path d="${path(j.value)}" fill="none" stroke="#2a6fd0" stroke-width="1.8"/>
+  <path d="${path(j.invested)}" fill="none" stroke="var(--sma)" stroke-width="2"/>
+  <line id="cur" y1="20" y2="300" stroke="var(--mute)" x1="-9" x2="-9"/>
+  <text x="0" y="14">${money(top)}</text><text x="0" y="320">${j.dates[0]}</text><text x="570" y="320">${j.dates[n-1]}</text></svg>`;
+  const show=i=>$("tip").textContent=`${j.dates[i]}: value ${money(j.value[i])}, invested ${money(j.invested[i])}`;
+  const svg=$("bt").firstElementChild;
+  svg.onpointermove=svg.onpointerdown=e=>{
+    const b=svg.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((e.clientX-b.left)/b.width*(n-1))));
+    $("cur").setAttribute("x1",x(i));$("cur").setAttribute("x2",x(i));show(i);
+  };
+  show(n-1);
+  $("note").textContent=`Price data found for ${j.covered} of ${j.total} tickers that were in the index; the rest are missing from this test. Dividends, fees and taxes are not included.`;
+});
 fetch("data.json?t="+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   stocks=j.stocks;
   $("status").textContent="Updated "+new Date(j.updated).toLocaleString();
