@@ -21,12 +21,18 @@ summary span{color:var(--mute);overflow:hidden;white-space:nowrap;text-overflow:
 summary em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
 .below{color:var(--below)}
 svg{width:100%;height:auto;display:block}
+a{color:inherit}
 svg text{fill:var(--mute);font-size:12px}
 </style>
 </head>
 <body>
 <h1>S&amp;P 500 at the 200-week SMA</h1>
 <p id="status">Loading…</p>
+<nav>
+  <button class="tab" data-tab="stocksTab" aria-pressed="true">Stocks</button>
+  <button class="tab" data-tab="changesTab" aria-pressed="false">Index changes</button>
+</nav>
+<section id="stocksTab">
 <nav>
   <button data-max="10" aria-pressed="true">All within 10%</button>
   <button data-max="0" aria-pressed="false">Below</button>
@@ -35,8 +41,14 @@ svg text{fill:var(--mute);font-size:12px}
   <input id="q" type="search" placeholder="Search symbol" aria-label="Search symbol">
 </nav>
 <main id="list"></main>
-<h2>Index changes</h2>
+</section>
+<section id="changesTab" hidden>
+<h2>Announced, not yet effective</h2>
+<div id="upcoming"></div>
+<p><a href="https://press.spglobal.com" target="_blank" rel="noopener">Check S&amp;P's official announcements</a></p>
+<h2>Already changed</h2>
 <div id="changes"></div>
+</section>
 <p>Data from Yahoo Finance, may be delayed or wrong. Not financial advice.</p>
 <script>
 let stocks=[],max=10;
@@ -66,6 +78,14 @@ function draw(){
       const box=el("div","");
       box.innerHTML=chart(s);
       box.append(el("p",`Price $${s.price}, 200-week SMA (orange) $${s.sma}${s.touched?", touched this week":""}`));
+      box.append(el("p","Black or white line: weekly close. Orange line: 200-week SMA."));
+      box.append(el("p",s.buys
+        ?`$1,000 at each touch since ${s.since}: ${s.buys} buys, $${(s.buys*1000).toLocaleString()} invested, worth $${s.value.toLocaleString()} now (${((s.value/(s.buys*1000)-1)*100).toFixed(0)}%), without dividends.`
+        :`No touches found since ${s.since}.`));
+      const a=el("a","Open in TradingView");
+      a.href="https://www.tradingview.com/chart/?interval=1W&symbol="+encodeURIComponent(s.symbol.replace("-","."));
+      a.target="_blank";a.rel="noopener";
+      box.append(a);
       d.append(box);
     });
     return d;
@@ -73,9 +93,15 @@ function draw(){
   if(!rows.length)$("list").append(el("p","No stocks match. Try another filter or clear the search."));
 }
 
-document.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(x=>{
+    x.setAttribute("aria-pressed",x===b);
+    $(x.dataset.tab).hidden=x!==b;
+  });
+});
+document.querySelectorAll("button[data-max]").forEach(b=>b.onclick=()=>{
   max=+b.dataset.max;
-  document.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  document.querySelectorAll("button[data-max]").forEach(x=>x.setAttribute("aria-pressed",x===b));
   draw();
 });
 $("q").oninput=draw;
@@ -85,6 +111,9 @@ fetch("data.json?t="+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).the
   $("status").textContent="Updated "+new Date(j.updated).toLocaleString();
   j.changes.forEach(c=>$("changes").append(el("p",`${c.date}: ${c.type} ${c.symbol}`)));
   if(!j.changes.length)$("changes").append(el("p","No changes recorded yet."));
+  const up=j.upcoming;
+  (up||[]).forEach(c=>$("upcoming").append(el("p",`${c.date}: adding ${c.added}, removing ${c.removed}`)));
+  if(!up||!up.length)$("upcoming").append(el("p",up?"None listed right now.":"Could not load announced changes."));
   draw();
 }).catch(()=>$("status").textContent="No data yet. Run the workflow in GitHub Actions, then reload.");
 </script>
